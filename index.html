@@ -20,7 +20,8 @@
     }
     #app { width: 100%; max-width: 420px; }
     h1 { font-size: 1.6rem; margin: 0 0 8px; font-weight: 700; }
-    .sous-titre { opacity: .7; margin: 0 0 32px; }
+    h2 { font-size: 1.3rem; margin: 0 0 6px; }
+    .sous-titre { opacity: .7; margin: 0 0 28px; }
     input[type="text"] {
       width: 100%; padding: 14px; font-size: 1.1rem;
       border-radius: 12px; border: 1px solid #555; background: #2a2723; color: #fff;
@@ -31,19 +32,37 @@
       border: none; border-radius: 14px; background: #f0a24b; color: #1c1a17; cursor: pointer;
     }
     button:disabled { opacity: .5; }
+    .secondaire { background: #3a352f; color: #f5efe6; font-weight: 600; font-size: 1rem; padding: 14px; }
     .declencheur {
       width: 180px; height: 180px; border-radius: 50%;
       display: flex; align-items: center; justify-content: center; flex-direction: column;
-      margin: 24px auto; font-size: 1rem; box-shadow: 0 0 0 8px #3a352f;
+      margin: 20px auto; font-size: 1rem; box-shadow: 0 0 0 8px #3a352f;
     }
     .declencheur .icone { font-size: 3rem; line-height: 1; margin-bottom: 6px; }
     .declencheur.occupe { opacity: .5; pointer-events: none; }
     #compteur { font-size: 1.3rem; font-weight: 700; }
     #compteur small { display: block; font-weight: 400; opacity: .7; font-size: .9rem; margin-top: 4px; }
-    #message { min-height: 1.5em; margin: 8px 0 16px; }
+    #bloc-fin { margin: 24px 0; }
+    #bloc-fin p { margin: 6px 0; }
+    #message { min-height: 1.4em; margin: 6px 0; }
+    #etat-envoi { min-height: 1.4em; margin: 6px 0 18px; font-size: .95rem; opacity: .85; }
     .ok { color: #9be39b; }
     .erreur { color: #ff8f8f; }
-    #btn-reessayer { background: #555; color: #fff; }
+    .info-supp { opacity: .75; font-size: .9rem; margin: 0 0 16px; }
+    .grille { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 18px; }
+    .case { position: relative; border-radius: 8px; overflow: hidden; background: #2a2723; aspect-ratio: 3 / 4; }
+    .case img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .case .badge {
+      position: absolute; left: 4px; top: 4px; font-size: .7rem; padding: 2px 6px;
+      border-radius: 6px; background: rgba(0,0,0,.65);
+    }
+    .case button {
+      position: absolute; left: 4px; right: 4px; bottom: 4px; width: auto;
+      padding: 6px 4px; font-size: .75rem; border-radius: 8px;
+      background: rgba(0,0,0,.7); color: #fff; font-weight: 600;
+    }
+    .case button.confirmer { background: #d9534f; }
+    .vide { opacity: .7; margin: 30px 0; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -67,41 +86,124 @@
         <span>Prendre une photo</span>
       </label>
       <input id="photo" type="file" accept="image/*" capture="environment" hidden>
+      <div id="bloc-fin" hidden>
+        <p style="font-size:2.5rem;margin:0">🎞️</p>
+        <p><strong>Pellicule terminée !</strong></p>
+        <p style="opacity:.75">Merci pour tes photos, les mariés les découvriront bientôt ❤️</p>
+      </div>
       <p id="message"></p>
-      <button id="btn-reessayer" hidden>Réessayer l'envoi</button>
+      <p id="etat-envoi"></p>
+      <button id="btn-pellicule" class="secondaire">🎞️ Ma pellicule</button>
     </div>
 
-    <!-- Écran 3 : fini -->
-    <div id="ecran-fini" hidden>
+    <!-- Écran 3 : ma pellicule -->
+    <div id="ecran-pellicule" hidden>
+      <h2>Ma pellicule</h2>
+      <p id="info-supp" class="info-supp"></p>
+      <div id="grille" class="grille"></div>
+      <p id="pellicule-vide" class="vide" hidden>Aucune photo pour l'instant.</p>
+      <p id="message-pellicule"></p>
+      <button id="btn-retour">⬅ Retour à l'appareil</button>
+    </div>
+
+    <!-- Écran 4 : appareil fermé -->
+    <div id="ecran-ferme" hidden>
       <p style="font-size:3rem;margin:0">🎞️</p>
-      <p id="texte-fini">Pellicule terminée ! Merci pour tes photos, les mariés les découvriront bientôt ❤️</p>
+      <p>L'appareil photo est fermé. Merci à tous ❤️</p>
     </div>
   </div>
 
   <script>
     // ====== RÉGLAGES ======
     var API_URL = 'https://script.google.com/macros/s/AKfycbzwkUIeZh5esMkp4HGjJjFq2atG5i5rwLWf0xHFGHJp2RjIXczKS3XDo1VptFMcfxUHxA/exec';
-    var FILTRE = true;   // effet appareil jetable
+    var FILTRE = true;        // effet appareil jetable
+    var TAILLE_MAX = 2400;    // largeur max des photos (pixels)
+    var QUALITE = 0.85;       // qualité JPEG
     // ======================
-    var MAX = 20;        // mis à jour par le serveur
 
-    // Envoie une requête au serveur Google et renvoie sa réponse
+    var el = function (id) { return document.getElementById(id); };
+
+    // État connu du serveur
+    var serveur = { utilisees: 0, max: 20, suppressionsRestantes: 5 };
+    // Photos de ce téléphone : { uid, cree, statut: 'attente' | 'envoyee', image, vignette, fileId }
+    var photos = [];
+    var occupe = false;      // préparation d'une photo en cours
+    var envoiEnCours = false;
+    var delaiReessai = 0;
+    var minuteurReessai = null;
+
+    // ---------- Appels au serveur ----------
     function appel(donnees) {
-      return fetch(API_URL, { method: 'POST', body: JSON.stringify(donnees) })
+      var ctrl = ('AbortController' in window) ? new AbortController() : null;
+      var minuteur = ctrl ? setTimeout(function () { ctrl.abort(); }, 90000) : null;
+      return fetch(API_URL, { method: 'POST', body: JSON.stringify(donnees), signal: ctrl ? ctrl.signal : undefined })
         .then(function (r) { return r.json(); })
         .then(function (rep) {
+          if (minuteur) clearTimeout(minuteur);
           if (!rep.ok) throw new Error(rep.erreur || 'Erreur serveur');
           return rep;
+        }, function (err) {
+          if (minuteur) clearTimeout(minuteur);
+          throw err;
         });
     }
 
-    // ---------- Petite mémoire du téléphone (avec secours si bloquée) ----------
+    function texteErreur(err) {
+      var m = (err && err.message) || '';
+      if (!m || /fetch|network|load failed|json|abort|failed/i.test(m)) return 'Pas de réseau';
+      return m.replace(/^(Error|Exception):\s*/, '');
+    }
+
+    // ---------- Mémoire du téléphone ----------
     var memoireSecours = {};
     function lire(cle) {
       try { return localStorage.getItem(cle); } catch (e) { return memoireSecours[cle] || null; }
     }
     function ecrire(cle, valeur) {
       try { localStorage.setItem(cle, valeur); } catch (e) { memoireSecours[cle] = valeur; }
+    }
+
+    // Base locale (IndexedDB) pour garder les photos même si la page se ferme
+    var db = null;
+    function ouvrirBase() {
+      return new Promise(function (resolve) {
+        try {
+          var req = indexedDB.open('appareil-jetable', 1);
+          req.onupgradeneeded = function () { req.result.createObjectStore('photos', { keyPath: 'uid' }); };
+          req.onsuccess = function () { db = req.result; resolve(); };
+          req.onerror = function () { resolve(); };
+        } catch (e) { resolve(); }
+      });
+    }
+    function chargerPhotos() {
+      if (!db) return Promise.resolve([]);
+      return new Promise(function (resolve) {
+        try {
+          var req = db.transaction('photos').objectStore('photos').getAll();
+          req.onsuccess = function () { resolve(req.result || []); };
+          req.onerror = function () { resolve([]); };
+        } catch (e) { resolve([]); }
+      });
+    }
+    function sauverPhoto(p) {
+      if (!db) return Promise.resolve();
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction('photos', 'readwrite');
+          tx.objectStore('photos').put(p);
+          tx.oncomplete = resolve; tx.onerror = resolve;
+        } catch (e) { resolve(); }
+      });
+    }
+    function effacerPhotoLocale(uid) {
+      if (!db) return Promise.resolve();
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction('photos', 'readwrite');
+          tx.objectStore('photos').delete(uid);
+          tx.oncomplete = resolve; tx.onerror = resolve;
+        } catch (e) { resolve(); }
+      });
     }
 
     function creerId() {
@@ -116,45 +218,66 @@
     if (!guestId) { guestId = creerId(); ecrire('guestId', guestId); }
     var prenom = lire('prenom');
 
-    var el = function (id) { return document.getElementById(id); };
-    var photoEnAttente = null;
-    var occupe = false;
-
+    // ---------- Affichage ----------
     function afficher(ecran) {
-      ['ecran-prenom', 'ecran-appareil', 'ecran-fini'].forEach(function (id) {
+      ['ecran-prenom', 'ecran-appareil', 'ecran-pellicule', 'ecran-ferme'].forEach(function (id) {
         el(id).hidden = (id !== ecran);
       });
     }
 
     function message(texte, classe) {
-      el('message').textContent = texte;
+      el('message').textContent = texte || '';
       el('message').className = classe || '';
     }
 
-    function majCompteur(utilisees) {
-      var restantes = Math.max(0, MAX - utilisees);
-      if (restantes === 0) { afficher('ecran-fini'); return; }
-      el('compteur').innerHTML = restantes + (restantes > 1 ? ' photos restantes' : ' photo restante') +
-        '<small>Choisis bien tes moments 😉</small>';
+    function enAttente() { return photos.filter(function (p) { return p.statut === 'attente'; }); }
+    function restantes() { return Math.max(0, serveur.max - serveur.utilisees - enAttente().length); }
+
+    function majAffichage() {
+      var r = restantes();
+      var fini = r === 0;
+      el('declencheur').hidden = fini;
+      el('bloc-fin').hidden = !fini;
+      el('compteur').innerHTML = fini ? '' :
+        r + (r > 1 ? ' photos restantes' : ' photo restante') + '<small>Choisis bien tes moments 😉</small>';
+
+      var n = enAttente().length;
+      var etat = el('etat-envoi');
+      if (n === 0) {
+        var nbEnvoyees = photos.filter(function (p) { return p.statut === 'envoyee'; }).length;
+        etat.textContent = nbEnvoyees ? '✓ Toutes tes photos sont envoyées' : '';
+        etat.className = nbEnvoyees ? 'ok' : '';
+      } else if (delaiReessai) {
+        etat.textContent = '⏳ ' + n + (n > 1 ? ' photos en attente' : ' photo en attente') + ' — nouvel essai automatique dès que le réseau revient';
+        etat.className = '';
+      } else {
+        etat.textContent = '📤 Envoi en cours : ' + n + (n > 1 ? ' photos' : ' photo') + ' (tu peux continuer à shooter)';
+        etat.className = '';
+      }
+      el('btn-pellicule').textContent = '🎞️ Ma pellicule (' + photos.length + ')';
+      if (!el('ecran-pellicule').hidden) dessinerPellicule();
     }
 
     // ---------- Démarrage ----------
     function demarrer() {
       afficher('ecran-appareil');
       el('compteur').textContent = 'Chargement…';
-      appel({ action: 'statut', guestId: guestId })
+      ouvrirBase()
+        .then(chargerPhotos)
+        .then(function (liste) {
+          photos = liste.sort(function (a, b) { return a.cree - b.cree; });
+          return appel({ action: 'statut', guestId: guestId });
+        })
         .then(function (s) {
-          MAX = s.max;
-          if (s.ferme) {
-            el('texte-fini').textContent = "L'appareil photo est fermé. Merci à tous ❤️";
-            afficher('ecran-fini');
-            return;
-          }
-          majCompteur(s.utilisees);
+          serveur = { utilisees: s.utilisees, max: s.max, suppressionsRestantes: s.suppressionsRestantes };
+          if (s.ferme) { afficher('ecran-ferme'); return; }
+          majAffichage();
+          traiterFile();
         })
         .catch(function () {
-          el('compteur').textContent = '';
-          message('Problème de connexion. Recharge la page.', 'erreur');
+          majAffichage();
+          message('Problème de connexion. Tu peux quand même prendre des photos, elles partiront dès que le réseau revient.', 'erreur');
+          traiterFile();
         });
     }
 
@@ -171,49 +294,161 @@
       var fichier = this.files && this.files[0];
       this.value = '';
       if (!fichier || occupe) return;
+      if (restantes() <= 0) { majAffichage(); return; }
       setOccupe(true);
       message('Développement de la photo…');
       preparerPhoto(fichier)
-        .then(function (dataUrl) { photoEnAttente = dataUrl; envoyer(); })
+        .then(function (res) {
+          var p = { uid: creerId(), cree: Date.now(), statut: 'attente', image: res.image, vignette: res.vignette, fileId: null };
+          photos.push(p);
+          return sauverPhoto(p);
+        })
+        .then(function () {
+          setOccupe(false);
+          message('Photo prise ✓', 'ok');
+          majAffichage();
+          traiterFile();
+        })
         .catch(function () {
           setOccupe(false);
-          message("Impossible de lire cette photo, réessaie.", 'erreur');
+          message('Impossible de lire cette photo, réessaie.', 'erreur');
         });
-    });
-
-    el('btn-reessayer').addEventListener('click', function () {
-      if (photoEnAttente && !occupe) { setOccupe(true); envoyer(); }
     });
 
     function setOccupe(v) {
       occupe = v;
       el('declencheur').classList.toggle('occupe', v);
-      el('btn-reessayer').disabled = v;
     }
 
-    function envoyer() {
-      el('btn-reessayer').hidden = true;
-      message('Envoi en cours…');
-      appel({ action: 'envoyer', guestId: guestId, prenom: prenom, image: photoEnAttente })
+    // ---------- Envoi automatique en arrière-plan ----------
+    function traiterFile() {
+      if (envoiEnCours) return;
+      if (minuteurReessai) { clearTimeout(minuteurReessai); minuteurReessai = null; }
+      var file = enAttente().sort(function (a, b) { return a.cree - b.cree; });
+      if (!file.length) { delaiReessai = 0; majAffichage(); return; }
+      var p = file[0];
+      envoiEnCours = true;
+      majAffichage();
+      appel({ action: 'envoyer', guestId: guestId, prenom: prenom, image: p.image, uid: p.uid })
         .then(function (r) {
-          photoEnAttente = null;
-          setOccupe(false);
-          message('Photo envoyée ✓', 'ok');
-          majCompteur(r.utilisees);
+          p.statut = 'envoyee';
+          p.fileId = r.fileId;
+          p.image = null; // on ne garde que la miniature sur le téléphone
+          serveur.utilisees = r.utilisees;
+          delaiReessai = 0;
+          return sauverPhoto(p);
         })
         .catch(function (err) {
-          setOccupe(false);
-          var texte = (err && err.message && !/fetch|network|Load failed|JSON/i.test(err.message))
-            ? err.message.replace(/^(Error|Exception):\s*/, '')
-            : "Pas de réseau, l'envoi a échoué.";
-          message(texte, 'erreur');
-          if (/toutes tes photos/.test(texte)) { afficher('ecran-fini'); return; }
-          if (/fermé/.test(texte)) {
-            el('texte-fini').textContent = "L'appareil photo est fermé. Merci à tous ❤️";
-            afficher('ecran-fini');
-            return;
+          var t = texteErreur(err);
+          if (/toutes tes photos|fermé|invalide|trop lourde/i.test(t)) {
+            // Erreur définitive : on abandonne cette photo
+            photos = photos.filter(function (x) { return x !== p; });
+            effacerPhotoLocale(p.uid);
+            message(t, 'erreur');
+            delaiReessai = 0;
+            if (/fermé/i.test(t)) afficher('ecran-ferme');
+          } else {
+            delaiReessai = delaiReessai ? Math.min(delaiReessai * 2, 60000) : 5000;
           }
-          el('btn-reessayer').hidden = false;
+        })
+        .then(function () {
+          envoiEnCours = false;
+          majAffichage();
+          if (delaiReessai) {
+            minuteurReessai = setTimeout(traiterFile, delaiReessai);
+          } else {
+            traiterFile();
+          }
+        });
+    }
+
+    // Relancer l'envoi quand le réseau revient ou que l'invité revient sur la page
+    window.addEventListener('online', function () { delaiReessai = 0; traiterFile(); });
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) { delaiReessai = 0; traiterFile(); }
+    });
+    // Prévenir si on ferme la page avec des photos pas encore parties
+    window.addEventListener('beforeunload', function (e) {
+      if (enAttente().length) { e.preventDefault(); e.returnValue = ''; }
+    });
+
+    // ---------- Ma pellicule ----------
+    el('btn-pellicule').addEventListener('click', function () {
+      el('message-pellicule').textContent = '';
+      afficher('ecran-pellicule');
+      dessinerPellicule();
+    });
+    el('btn-retour').addEventListener('click', function () {
+      afficher('ecran-appareil');
+      majAffichage();
+    });
+
+    var aConfirmer = null; // uid de la photo en attente de confirmation de suppression
+
+    function dessinerPellicule() {
+      var s = serveur.suppressionsRestantes;
+      el('info-supp').textContent = s > 0
+        ? 'Tu peux encore supprimer ' + s + (s > 1 ? ' photos' : ' photo') + ' (chaque suppression te rend une photo).'
+        : 'Tu as utilisé toutes tes suppressions.';
+      var grille = el('grille');
+      grille.innerHTML = '';
+      el('pellicule-vide').hidden = photos.length > 0;
+      photos.slice().reverse().forEach(function (p) {
+        var c = document.createElement('div');
+        c.className = 'case';
+        var img = document.createElement('img');
+        img.src = p.vignette;
+        img.alt = 'Photo';
+        c.appendChild(img);
+        if (p.statut === 'attente') {
+          var b = document.createElement('span');
+          b.className = 'badge';
+          b.textContent = '📤 en envoi';
+          c.appendChild(b);
+        } else if (s > 0 && p.fileId) {
+          var btn = document.createElement('button');
+          var confirmation = aConfirmer === p.uid;
+          btn.textContent = confirmation ? 'Confirmer ?' : '🗑 Supprimer';
+          if (confirmation) btn.className = 'confirmer';
+          btn.addEventListener('click', function () {
+            if (aConfirmer !== p.uid) { aConfirmer = p.uid; dessinerPellicule(); return; }
+            aConfirmer = null;
+            supprimer(p, btn);
+          });
+          c.appendChild(btn);
+        }
+        grille.appendChild(c);
+      });
+    }
+
+    function supprimer(p, btn) {
+      btn.disabled = true;
+      btn.textContent = 'Suppression…';
+      el('message-pellicule').textContent = '';
+      appel({ action: 'supprimer', guestId: guestId, fileId: p.fileId })
+        .then(function (r) {
+          serveur.utilisees = r.utilisees;
+          serveur.suppressionsRestantes = r.suppressionsRestantes;
+          photos = photos.filter(function (x) { return x !== p; });
+          return effacerPhotoLocale(p.uid);
+        })
+        .then(function () {
+          el('message-pellicule').textContent = 'Photo supprimée ✓';
+          el('message-pellicule').className = 'ok';
+          majAffichage();
+          dessinerPellicule();
+        })
+        .catch(function (err) {
+          var t = texteErreur(err);
+          el('message-pellicule').textContent = t === 'Pas de réseau' ? 'Pas de réseau, réessaie dans un instant.' : t;
+          el('message-pellicule').className = 'erreur';
+          if (/introuvable/i.test(t)) {
+            photos = photos.filter(function (x) { return x !== p; });
+            effacerPhotoLocale(p.uid);
+          }
+          if (/suppressions/i.test(t)) serveur.suppressionsRestantes = 0;
+          majAffichage();
+          dessinerPellicule();
         });
     }
 
@@ -224,7 +459,6 @@
         var img = new Image();
         img.onload = function () {
           try {
-            var TAILLE_MAX = 2400;
             var ratio = Math.min(1, TAILLE_MAX / Math.max(img.naturalWidth, img.naturalHeight));
             var w = Math.round(img.naturalWidth * ratio);
             var h = Math.round(img.naturalHeight * ratio);
@@ -235,7 +469,18 @@
             ctx.drawImage(img, 0, 0, w, h);
             URL.revokeObjectURL(url);
             if (FILTRE) appliquerFiltre(ctx, w, h);
-            resolve(canvas.toDataURL('image/jpeg', 0.85));
+
+            // Miniature pour "Ma pellicule"
+            var r2 = 360 / Math.max(w, h);
+            var mini = document.createElement('canvas');
+            mini.width = Math.round(w * r2);
+            mini.height = Math.round(h * r2);
+            mini.getContext('2d').drawImage(canvas, 0, 0, mini.width, mini.height);
+
+            resolve({
+              image: canvas.toDataURL('image/jpeg', QUALITE),
+              vignette: mini.toDataURL('image/jpeg', 0.7)
+            });
           } catch (e) { reject(e); }
         };
         img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('lecture')); };
@@ -263,7 +508,7 @@
       ctx.fillStyle = degrade;
       ctx.fillRect(0, 0, w, h);
 
-      // Date orange façon pellicule, en bas à droite
+      // Date orange façon pellicule, en bas à droite (format français)
       var maintenant = new Date();
       var deux = function (n) { return ('0' + n).slice(-2); };
       var texte = deux(maintenant.getDate()) + '/' +
