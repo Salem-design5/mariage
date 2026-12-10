@@ -224,7 +224,7 @@
         var img = new Image();
         img.onload = function () {
           try {
-            var TAILLE_MAX = 1600;
+            var TAILLE_MAX = 2400;
             var ratio = Math.min(1, TAILLE_MAX / Math.max(img.naturalWidth, img.naturalHeight));
             var w = Math.round(img.naturalWidth * ratio);
             var h = Math.round(img.naturalHeight * ratio);
@@ -235,7 +235,7 @@
             ctx.drawImage(img, 0, 0, w, h);
             URL.revokeObjectURL(url);
             if (FILTRE) appliquerFiltre(ctx, w, h);
-            resolve(canvas.toDataURL('image/jpeg', 0.8));
+            resolve(canvas.toDataURL('image/jpeg', 0.85));
           } catch (e) { reject(e); }
         };
         img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('lecture')); };
