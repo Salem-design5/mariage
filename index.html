@@ -266,8 +266,8 @@
       // Date orange façon pellicule, en bas à droite
       var maintenant = new Date();
       var deux = function (n) { return ('0' + n).slice(-2); };
-      var texte = "'" + deux(maintenant.getFullYear() % 100) + ' ' +
-        deux(maintenant.getMonth() + 1) + ' ' + deux(maintenant.getDate());
+      var texte = deux(maintenant.getDate()) + '/' +
+        deux(maintenant.getMonth() + 1) + '/' + maintenant.getFullYear();
       var taille = Math.round(Math.min(w, h) * 0.05);
       ctx.font = 'bold ' + taille + 'px "Courier New", monospace';
       ctx.textAlign = 'right';
